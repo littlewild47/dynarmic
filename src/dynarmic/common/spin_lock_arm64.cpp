@@ -74,13 +74,17 @@ void SpinLockImpl::Initialize() {
 }  // namespace
 
 void SpinLock::Lock() {
+    // Fast path: take a free lock with a single acquire exchange, without SEVL/WFE or a call into
+    // the generated code. Only wait (with WFE) when the lock is actually held.
+    if (__atomic_exchange_n(&storage, 1, __ATOMIC_ACQUIRE) == 0) {
+        return;
+    }
     std::call_once(flag, &SpinLockImpl::Initialize, impl);
     impl.lock(&storage);
 }
 
 void SpinLock::Unlock() {
-    std::call_once(flag, &SpinLockImpl::Initialize, impl);
-    impl.unlock(&storage);
+    __atomic_store_n(&storage, 0, __ATOMIC_RELEASE);
 }
 
 }  // namespace Dynarmic
